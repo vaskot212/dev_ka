@@ -134,9 +134,20 @@ class BookingModel extends AppModel {
         // UPDATE or already provided booking_ref
         return parent::save($data);
     }
+	
+	
+	public function authenticate($ref, $email) {
+    
+    return $this->from($this->getTable())
+                ->where('booking_ref', trim((string)$ref))
+                ->where('email', trim((string)$email))
+                ->fetch();
+}
+	
 
-    public function getBookingDetails($id) {
-        $language_arr = $_SESSION['lang'];
+public function getBookingDetails($id, $overrideLangId = null) {
+        // Αρχική λήψη γλώσσας από το session ως βάση
+        $language_arr = isset($_SESSION['lang']) ? $_SESSION['lang'] : array('id' => 1);
         $language_id = $language_arr['id'];
 
         GzObject::loadFiles('Model', array('Option', 'Car', 'Extra', 'BookingExtra', 'Location', 'Type', 'Package'));
@@ -148,9 +159,20 @@ class BookingModel extends AppModel {
         $PackageModel = new PackageModel();
 
         $arr = $this->get($id);
+        
+        if (empty($arr)) {
+            return array();
+        }
 
-        if(!empty($arr['language'])){
-            $language_id = $arr['language'];
+        // --- ΛΟΓΙΚΗ ΠΟΛΥΓΛΩΣΣΙΚΟΤΗΤΑΣ (Option B) ---
+        if ($overrideLangId !== null) {
+            // Αν έχουμε ρητή εντολή για γλώσσα (π.χ. από το Manage Booking), χρησιμοποιούμε αυτή
+            $language_id = $overrideLangId;
+        } else {
+            // Αλλιώς, αν η κράτηση έχει δική της γλώσσα (για Emails/Admin), χρησιμοποιούμε εκείνη
+            if(!empty($arr['language'])){
+                $language_id = $arr['language'];
+            }
         }
 
         $option_arr = $OptionModel->getAllPairValues();
@@ -160,31 +182,30 @@ class BookingModel extends AppModel {
         $type = $TypeModel->getI18n($car['type_id']);
 
         if(!empty($arr['package_id'])){
-
             $package = $PackageModel->getI18n($arr['package_id']);
-
-            $arr['package'] = $package['i18n'][$language_id]['title'];
+            $arr['package'] = isset($package['i18n'][$language_id]['title']) ? $package['i18n'][$language_id]['title'] : '';
             $arr['waiver'] = $package['waiver_excess'];
-        }else{
-
+        } else {
             $arr['package'] = '';
             $arr['waiver'] = '';
         }
 
-        $arr['pickup_location'] = $pickup['i18n'][$language_id]['location'];
-        $arr['return_location'] = $return['i18n'][$language_id]['location'];
+        // Μεταφρασμένα στοιχεία βάσει του $language_id που επιλέχθηκε παραπάνω
+        $arr['pickup_location'] = isset($pickup['i18n'][$language_id]['location']) ? $pickup['i18n'][$language_id]['location'] : '';
+        $arr['return_location'] = isset($return['i18n'][$language_id]['location']) ? $return['i18n'][$language_id]['location'] : '';
         $arr['location_type'] = $pickup['location_type'];
-        $arr['make'] = $car['i18n'][$language_id]['make'];
-        $arr['model'] = $car['i18n'][$language_id]['model'];
-        $arr['car_type'] = $type['i18n'][$language_id]['type'];
+        $arr['make'] = isset($car['i18n'][$language_id]['make']) ? $car['i18n'][$language_id]['make'] : '';
+        $arr['model'] = isset($car['i18n'][$language_id]['model']) ? $car['i18n'][$language_id]['model'] : '';
+        $arr['car_type'] = isset($type['i18n'][$language_id]['type']) ? $type['i18n'][$language_id]['type'] : '';
         $arr['year'] = $car['year'];
         $arr['mileage'] = $car['mileage'];
         $arr['fuel'] = $car['fuel'];
         $arr['passengers'] = $car['passengers'];
         $arr['bags'] = $car['bags'];
         $arr['doors'] = $car['doors'];
+        
         $transmission_arr = __('transmission_array');
-        $arr['transmission'] = $transmission_arr[$car['transmission']];
+        $arr['transmission'] = isset($transmission_arr[$car['transmission']]) ? $transmission_arr[$car['transmission']] : '';
 
         if ($arr['deposit'] > 0) {
             $arr['amount'] = $arr['deposit'];
@@ -193,7 +214,6 @@ class BookingModel extends AppModel {
         }
 
         $res = Util::getHD($arr['start_time'], $arr['end_time'], $option_arr);
-
         $hours = $res['h'];
         $days = $res['d'];
 
@@ -203,7 +223,6 @@ class BookingModel extends AppModel {
         }
 
         $arr['rental_days'] = $days;
-
         $arr['pickupDateTime'] = date($option_arr['date_format'] . ' ' . $option_arr['time_format'], $arr['start_time']);
         $arr['returnDateTime'] = date($option_arr['date_format'] . ' ' . $option_arr['time_format'], $arr['end_time']);
 
@@ -212,40 +231,26 @@ class BookingModel extends AppModel {
         $arr['extras'] = array();
 
         $extra_type = __('extra_type');
-
         $text = __('cdw_insurance');
 
         foreach ($booked_extras as $extra) {
             $arr['booked_extras'][$extra['extra_id']] = $extra;
+            $extra_name = isset($extra['extra']['i18n'][$language_id]['extra']) ? $extra['extra']['i18n'][$language_id]['extra'] : '';
+            $type_label = isset($extra_type[$extra['extra']['extra_type']]) ? $extra_type[$extra['extra']['extra_type']] : '';
+            
             if ($extra['count'] > 0) {
-                $arr['extras'][] = $extra['extra']['i18n'][$language_id]['extra']. '('.$extra_type[$extra['extra']['extra_type']].')' . ' X ' . $extra['count'] . ' - ' . Util::currenctFormat($option_arr['currency'], $extra['price']);
+                $arr['extras'][] = $extra_name . ' (' . $type_label . ') x ' . $extra['count'] . ' - ' . Util::currenctFormat($option_arr['currency'], $extra['price']);
             } else {
-                $arr['extras'][] = $extra['extra']['i18n'][$language_id]['extra'] . '('.$extra_type[$extra['extra']['extra_type']].')' . ' - ' . Util::currenctFormat($option_arr['currency'], $extra['price']);
+                $arr['extras'][] = $extra_name . ' (' . $type_label . ') - ' . Util::currenctFormat($option_arr['currency'], $extra['price']);
             }
 
-            if ($extra['extra_id'] == 14) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 15) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 16) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 17) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 18) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 19) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 20) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 21) {
-                $text = __('fdw_insurance');
-            }  elseif ($extra['extra_id'] == 22) {
+            // Έλεγχος για FDW ασφάλεια βάσει των IDs που χρησιμοποιεί το σύστημα
+            if (in_array($extra['extra_id'], array(14, 15, 16, 17, 18, 19, 20, 21, 22))) {
                 $text = __('fdw_insurance');
             }
         }
 
         $arr['included_rate'] = $text;
-
         $arr['created'] = date($option_arr['date_format'], $arr['date']);
 
         return $arr;

@@ -3330,6 +3330,71 @@ function booking_form() {
 }
 
 
+	/**
+     * Εμφάνιση της σελίδας Login για το Manage Booking
+     */
+    function manage_booking() {
+        
+    }
+
+   
+    function auth_booking() {
+        $this->isAjax = true;
+
+        GzObject::loadFiles('Model', array('Booking'));
+        $BookingModel = new BookingModel();
+
+        $ref   = isset($_POST['booking_ref']) ? $_POST['booking_ref'] : '';
+        $email = isset($_POST['email']) ? $_POST['email'] : '';
+
+        $booking = $BookingModel->authenticate($ref, $email);
+
+        $response = array('status' => 0);
+
+        if ($booking) {
+            $_SESSION['customer_booking_id'] = $booking['id'];
+            $response['status'] = 1;
+            
+            // ✅ Εδώ προσθέτουμε το .html στο URL ανακατεύθυνσης
+            $response['redirect'] = $this->tpl['nav_base_url'] . 'view-booking.html'; 
+        } else {
+            $response['message'] = 'Invalid booking details or email.';
+        }
+
+        header("Content-Type: application/json");
+        echo json_encode($response);
+        exit;
+    }
+
+    
+    function view_booking() {
+    // 1. Έλεγχος Session
+    if (empty($_SESSION['customer_booking_id'])) {
+        Util::redirect($this->tpl['nav_base_url'] . 'manage-booking.html');
+    }
+
+    // 2. Φόρτωση Models
+    GzObject::loadFiles('Model', array('Booking', 'Option', 'CarGallery'));
+    $BookingModel = new BookingModel();
+    $OptionModel = new OptionModel();
+    $CarGalleryModel = new CarGalleryModel();
+
+    // 3. Λήψη δεδομένων
+    $currentLangId = $this->tpl['select_language']['id'];
+    $bookingData = $BookingModel->getBookingDetails($_SESSION['customer_booking_id'], $currentLangId);
+
+    if (empty($bookingData)) {
+        unset($_SESSION['customer_booking_id']);
+        Util::redirect($this->tpl['nav_base_url'] . 'manage-booking.html');
+    }
+
+    // 4. Πέρασμα στο View (MANDATORY για να τα δει η PHP στο view file)
+    $this->tpl['booking'] = $bookingData;
+    $this->tpl['option_arr_values'] = $OptionModel->getAllPairValues();
+    $this->tpl['images'] = $CarGalleryModel->getAll(array('car_id' => $bookingData['car_id']));
+}
+
+
 	function carmodelpage()
 {
 
