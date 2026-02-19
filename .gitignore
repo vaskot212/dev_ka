@@ -1,0 +1,9 @@
+.env
+config.php
+application/config/config.php
+application/config/database.php
+uploads/
+cache/
+logs/
+vendor/
+node_modules/
